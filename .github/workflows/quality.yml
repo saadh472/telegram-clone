@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -40,3 +40,21 @@ jobs:
 
       - name: Compile backend Python
         run: python -m compileall -q backend
+
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Run API smoke tests against SQLite
+        env:
+          DB_ENGINE: sqlite
+          SQLITE_DB_PATH: ${{ runner.temp }}/telegram-ci.db
+          JWT_SECRET: ci-only-secret-that-is-at-least-32-bytes
+          FLASK_HOST: 127.0.0.1
+          PORT: "3000"
+        run: |
+          python backend/app.py > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -sf http://127.0.0.1:3000/api/health >/dev/null && break
+            sleep 1
+          done
+          python backend/tests/smoke_api.py || { cat "$RUNNER_TEMP/backend.log"; exit 1; }
